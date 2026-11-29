@@ -651,10 +651,10 @@ export const Dashboard: React.FC = () => {
                       strokeWidth={2}
                       paddingAngle={2}
                     >
-                      {breakdown.breakdown.map((_, index) => (
+                      {breakdown.breakdown.map((entry, index) => (
                         <Cell
-                          key={`cell-${index}`}
-                          fill={chartPalette[index % chartPalette.length]}
+                          key={`cell-${entry.categoryId || entry.name}-${index}`}
+                          fill={entry.color || chartPalette[index % chartPalette.length]}
                         />
                       ))}
                     </Pie>
@@ -689,7 +689,7 @@ export const Dashboard: React.FC = () => {
                   <span
                     className="h-2.5 w-2.5 shrink-0 border border-[var(--border-color)]"
                     style={{
-                      backgroundColor: chartPalette[idx % chartPalette.length],
+                      backgroundColor: item.color || chartPalette[idx % chartPalette.length],
                     }}
                   />
                   <span className="font-bold text-[var(--text-primary)] truncate text-xs">
