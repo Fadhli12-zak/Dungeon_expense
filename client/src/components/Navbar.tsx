@@ -1,12 +1,10 @@
 import React from "react";
 import { Link, useLocation } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useLanguage } from "../context/LanguageContext";
-import { LogOut, Skull, Coins, Globe, ChevronDown } from "lucide-react";
+import { User, Skull, Coins, Globe, ChevronDown } from "lucide-react";
 
 export const Navbar: React.FC = () => {
-  const { logout } = useAuth();
   const { theme } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const location = useLocation();
@@ -17,8 +15,10 @@ export const Navbar: React.FC = () => {
     { label: t("nav_wallets"), path: "/wallets" },
     { label: t("nav_categories"), path: "/categories" },
     { label: t("nav_budgets"), path: "/budgets" },
-    { label: t("nav_profile"), path: "/profile" },
   ];
+
+  const isProfileActive =
+    location.pathname === "/profile" || location.pathname === "/about";
 
   return (
     <header
@@ -71,8 +71,8 @@ export const Navbar: React.FC = () => {
             })}
           </nav>
 
-          {/* Language Switcher & Exit / Logout */}
-          <div className="flex items-center gap-2">
+          {/* Language Switcher & Profile Circle Icon */}
+          <div className="flex items-center gap-2.5">
             {/* Language Selector Dropdown in Navbar */}
             <div className="relative flex items-center border-2 border-[var(--border-color)] bg-[var(--bg-card)] shadow-[var(--glow-shadow-sm)]">
               <span className="px-1.5 py-1 bg-[var(--bg-card-subtle)] border-r-2 border-[var(--border-color)] text-[var(--text-primary)] flex items-center justify-center shrink-0 select-none">
@@ -95,14 +95,18 @@ export const Navbar: React.FC = () => {
               </span>
             </div>
 
-            <button
-              onClick={logout}
-              className="retro-btn py-1 px-2.5 text-[8px] sm:text-[9px] flex items-center gap-1.5 hover:bg-red-600 hover:text-white transition"
-              title="Logout / Exit"
+            <Link
+              to="/profile"
+              className={`h-8 w-8 sm:h-9 sm:w-9 rounded-circle border-2 flex items-center justify-center transition-all shrink-0 ${
+                isProfileActive
+                  ? "border-[var(--accent-color)] bg-[var(--accent-color)] text-[var(--accent-text)]"
+                  : "border-[var(--border-color)] bg-[var(--bg-card-subtle)] text-[var(--text-primary)] hover:bg-[var(--accent-color)] hover:text-[var(--accent-text)]"
+              }`}
+              title={t("nav_profile")}
+              aria-label={t("nav_profile")}
             >
-              <LogOut className="h-3 w-3" />
-              <span className="hidden sm:inline">{t("nav_logout")}</span>
-            </button>
+              <User className="h-4 w-4" />
+            </Link>
           </div>
         </div>
       </div>

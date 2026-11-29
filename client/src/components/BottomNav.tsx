@@ -5,8 +5,8 @@ import {
   LayoutDashboard,
   ArrowLeftRight,
   CreditCard,
+  Tag,
   Target,
-  User,
 } from "lucide-react";
 
 export const BottomNav: React.FC = () => {
@@ -17,8 +17,8 @@ export const BottomNav: React.FC = () => {
     { label: t("nav_dashboard"), path: "/", icon: LayoutDashboard },
     { label: t("nav_transactions"), path: "/transactions", icon: ArrowLeftRight },
     { label: t("nav_wallets"), path: "/wallets", icon: CreditCard },
+    { label: t("nav_categories"), path: "/categories", icon: Tag },
     { label: t("nav_budgets"), path: "/budgets", icon: Target },
-    { label: t("nav_profile"), path: "/profile", icon: User },
   ];
 
   return (
@@ -29,9 +29,7 @@ export const BottomNav: React.FC = () => {
       <div className="max-w-md mx-auto grid grid-cols-5 h-16">
         {navItems.map((item) => {
           const Icon = item.icon;
-          const isActive =
-            location.pathname === item.path ||
-            (item.path === "/profile" && location.pathname === "/about");
+          const isActive = location.pathname === item.path;
           return (
             <Link
               key={item.path}

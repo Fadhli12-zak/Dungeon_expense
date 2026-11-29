@@ -16,6 +16,7 @@ import {
   Terminal,
   Camera,
   ChevronDown,
+  LogOut,
 } from "lucide-react";
 
 interface FeedbackItem {
@@ -27,8 +28,8 @@ interface FeedbackItem {
 }
 
 export const UserProfile: React.FC = () => {
-  const { user } = useAuth();
-  const { showAlert } = useAlert();
+  const { user, logout } = useAuth();
+  const { showAlert, showConfirm } = useAlert();
   const { t, language } = useLanguage();
 
   // User Profile Customization state (stored in localStorage)
@@ -187,10 +188,29 @@ export const UserProfile: React.FC = () => {
           SECTION 1: USER PROFILE (Top Section)
           ============================================================ */}
       <div className="retro-box p-5">
-        <div className="pb-3 border-b-2 border-[var(--border-color)] flex items-center justify-between mb-4">
+        <div className="pb-3 border-b-2 border-[var(--border-color)] flex items-center justify-between gap-2 mb-4">
           <span className="font-pixel text-[9px] text-[var(--text-muted)] uppercase">
             {t("user_account_overview")}
           </span>
+          <button
+            type="button"
+            onClick={() =>
+              showConfirm({
+                title: language === "en" ? "SIGN OUT" : "KELUAR AKUN",
+                message:
+                  language === "en"
+                    ? "Are you sure you want to log out of your account?"
+                    : "Yakin ingin keluar dari akun kamu?",
+                confirmLabel: t("nav_logout"),
+                cancelLabel: t("btn_cancel"),
+                onConfirm: () => logout(),
+              })
+            }
+            className="retro-btn py-1 px-2.5 text-[8px] sm:text-[9px] flex items-center gap-1.5 border-red-600 text-red-600 hover:bg-red-600 hover:text-white transition"
+          >
+            <LogOut className="h-3 w-3" />
+            <span>{t("nav_logout")}</span>
+          </button>
         </div>
 
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
