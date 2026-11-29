@@ -10,6 +10,7 @@
 
 :root,
 .theme-prosper {
+  color-scheme: light;
   --bg-main: #FFFFFF;
   --bg-card: #F7F7F7;
   --bg-card-subtle: #EEEEEE;
@@ -34,6 +35,7 @@
 }
 
 .theme-spooky {
+  color-scheme: dark;
   --bg-main: #0A0A0A;
   --bg-card: #141414;
   --bg-card-subtle: #1F1F1F;
@@ -179,6 +181,16 @@
 .theme-spooky select optgroup {
   color: #000000 !important;
   background-color: #FFFFFF !important;
+}
+
+/* Make native date picker icon clearly clickable on both desktop and mobile */
+input[type="date"] {
+  cursor: pointer;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.9;
 }
 
 .retro-badge {

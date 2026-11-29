@@ -1155,8 +1155,13 @@ export const Dashboard: React.FC = () => {
                   type="date"
                   required
                   value={formDate}
+                  onClick={(e) => {
+                    try {
+                      e.currentTarget.showPicker?.();
+                    } catch {}
+                  }}
                   onChange={(e) => setFormDate(e.target.value)}
-                  className="retro-input w-full font-mono text-xs py-1.5"
+                  className="retro-input w-full font-mono text-xs py-1.5 cursor-pointer"
                 />
               </div>
 

@@ -676,8 +676,13 @@ export const Transactions: React.FC = () => {
             <input
               type="date"
               value={startDate}
+              onClick={(e) => {
+                try {
+                  e.currentTarget.showPicker?.();
+                } catch {}
+              }}
               onChange={(e) => setStartDate(e.target.value)}
-              className="w-full bg-transparent py-1.5 px-2 text-xs font-mono text-[var(--text-primary)] outline-none"
+              className="w-full bg-transparent py-1.5 px-2 text-xs font-mono text-[var(--text-primary)] outline-none cursor-pointer"
             />
           </div>
           <span className="text-[var(--text-muted)] font-pixel text-[7px] shrink-0">
@@ -687,8 +692,13 @@ export const Transactions: React.FC = () => {
             <input
               type="date"
               value={endDate}
+              onClick={(e) => {
+                try {
+                  e.currentTarget.showPicker?.();
+                } catch {}
+              }}
               onChange={(e) => setEndDate(e.target.value)}
-              className="w-full bg-transparent py-1.5 px-2 text-xs font-mono text-[var(--text-primary)] outline-none"
+              className="w-full bg-transparent py-1.5 px-2 text-xs font-mono text-[var(--text-primary)] outline-none cursor-pointer"
             />
           </div>
         </div>
@@ -1158,8 +1168,13 @@ export const Transactions: React.FC = () => {
                     type="date"
                     required
                     value={formDate}
+                    onClick={(e) => {
+                      try {
+                        e.currentTarget.showPicker?.();
+                      } catch {}
+                    }}
                     onChange={(e) => setFormDate(e.target.value)}
-                    className="retro-input w-full font-mono text-xs py-1.5"
+                    className="retro-input w-full font-mono text-xs py-1.5 cursor-pointer"
                   />
                 </div>
               </div>
