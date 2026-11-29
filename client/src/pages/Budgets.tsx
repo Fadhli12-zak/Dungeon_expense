@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { useWallet } from '../context/WalletContext';
+import { useTheme } from '../context/ThemeContext';
 import { useAlert } from '../context/AlertContext';
 import { useLanguage } from '../context/LanguageContext';
 import { BudgetLimit, Category } from '../types';
@@ -10,6 +11,7 @@ import { Plus, Trash2, Edit2, AlertTriangle, CheckCircle2, Layers, ChevronDown }
 
 export const Budgets: React.FC = () => {
   const { wallets, activeWalletId } = useWallet();
+  const { syncTheme } = useTheme();
   const { showAlert, showConfirm } = useAlert();
   const { t } = useLanguage();
   const [budgets, setBudgets] = useState<BudgetLimit[]>([]);
@@ -114,7 +116,7 @@ export const Budgets: React.FC = () => {
       }
 
       setModalOpen(false);
-      void fetchBudgets();
+      void Promise.all([fetchBudgets(), syncTheme()]);
     } catch (err: any) {
       showAlert({
         title: 'GAGAL MENYIMPAN',
@@ -136,6 +138,7 @@ export const Budgets: React.FC = () => {
         try {
           await api.delete(`/budgets/${id}`);
           setBudgets((prev) => prev.filter((b) => b.id !== id));
+          void syncTheme();
           showAlert({
             title: 'TARGET DIHAPUS',
             message: 'Batas anggaran telah berhasil dihapus.',

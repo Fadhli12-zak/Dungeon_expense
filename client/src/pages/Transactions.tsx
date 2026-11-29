@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { api } from "../services/api";
 import { useWallet } from "../context/WalletContext";
+import { useTheme } from "../context/ThemeContext";
 import { useAlert } from "../context/AlertContext";
 import { useLanguage } from "../context/LanguageContext";
 import { Transaction, Category } from "../types";
@@ -26,9 +27,19 @@ import {
   Search,
   Download,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Calendar,
 } from "lucide-react";
+
+const getMonthDateRange = (year: number, month: number) => {
+  const m = String(month + 1).padStart(2, "0");
+  const lastDay = String(new Date(year, month + 1, 0).getDate()).padStart(2, "0");
+  return {
+    start: `${year}-${m}-01`,
+    end: `${year}-${m}-${lastDay}`,
+  };
+};
 
 const getQuickDate = (offset: number): string => {
   const d = new Date();
@@ -56,11 +67,21 @@ const getTransactionISO = (dateStr: string): string => {
 
 export const Transactions: React.FC = () => {
   const { wallets, activeWalletId, refreshWallets } = useWallet();
+  const { syncTheme } = useTheme();
   const { showAlert, showConfirm } = useAlert();
   const { t, language } = useLanguage();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Month Switcher (default: current month; null = All Months)
+  const [selectedMonth, setSelectedMonth] = useState<{
+    year: number;
+    month: number;
+  } | null>(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
 
   // Filters
   const [walletFilter, setWalletFilter] = useState<string>(
@@ -71,6 +92,61 @@ export const Transactions: React.FC = () => {
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
+
+  const handlePrevMonth = () => {
+    setStartDate("");
+    setEndDate("");
+    setSelectedMonth((prev) => {
+      const base = prev || {
+        year: new Date().getFullYear(),
+        month: new Date().getMonth(),
+      };
+      if (base.month === 0) return { year: base.year - 1, month: 11 };
+      return { year: base.year, month: base.month - 1 };
+    });
+  };
+
+  const handleNextMonth = () => {
+    setStartDate("");
+    setEndDate("");
+    setSelectedMonth((prev) => {
+      const base = prev || {
+        year: new Date().getFullYear(),
+        month: new Date().getMonth(),
+      };
+      if (base.month === 11) return { year: base.year + 1, month: 0 };
+      return { year: base.year, month: base.month + 1 };
+    });
+  };
+
+  const handleCurrentMonth = () => {
+    const now = new Date();
+    setStartDate("");
+    setEndDate("");
+    setSelectedMonth({ year: now.getFullYear(), month: now.getMonth() });
+  };
+
+  const handleAllMonths = () => {
+    setStartDate("");
+    setEndDate("");
+    setSelectedMonth(null);
+  };
+
+  const nowDate = new Date();
+  const isCurrentMonth =
+    selectedMonth !== null &&
+    selectedMonth.year === nowDate.getFullYear() &&
+    selectedMonth.month === nowDate.getMonth();
+
+  const selectedMonthLabel = useMemo(() => {
+    if (!selectedMonth) {
+      return language === "en" ? "ALL MONTHS" : "SEMUA BULAN";
+    }
+    const locale = language === "en" ? "en-US" : "id-ID";
+    return new Date(selectedMonth.year, selectedMonth.month, 1)
+      .toLocaleDateString(locale, { month: "long", year: "numeric" })
+      .toUpperCase();
+  }, [selectedMonth, language]);
 
   // Sync wallet filter when global activeWalletId changes
   useEffect(() => {
@@ -95,8 +171,17 @@ export const Transactions: React.FC = () => {
       if (walletFilter) params.append("walletId", walletFilter);
       if (typeFilter) params.append("type", typeFilter);
       if (categoryFilter) params.append("categoryId", categoryFilter);
-      if (startDate) params.append("startDate", startDate);
-      if (endDate) params.append("endDate", endDate);
+
+      const hasCustomRange = Boolean(startDate || endDate);
+      if (hasCustomRange) {
+        if (startDate) params.append("startDate", startDate);
+        if (endDate) params.append("endDate", endDate);
+      } else if (selectedMonth) {
+        const range = getMonthDateRange(selectedMonth.year, selectedMonth.month);
+        params.append("startDate", range.start);
+        params.append("endDate", range.end);
+        params.append("limit", "500");
+      }
 
       const catWalletQuery = walletFilter ? `?walletId=${walletFilter}` : "";
 
@@ -116,7 +201,7 @@ export const Transactions: React.FC = () => {
 
   useEffect(() => {
     fetchTransactions();
-  }, [walletFilter, typeFilter, categoryFilter, startDate, endDate]);
+  }, [walletFilter, typeFilter, categoryFilter, startDate, endDate, selectedMonth]);
 
   const handleOpenAddModal = () => {
     setEditingId(null);
@@ -186,6 +271,13 @@ export const Transactions: React.FC = () => {
         setWalletFilter(formWalletId);
       }
 
+      if (selectedMonth && formDate) {
+        const [y, m] = formDate.split("-").map(Number);
+        if (y && m && (selectedMonth.year !== y || selectedMonth.month !== m - 1)) {
+          setSelectedMonth({ year: y, month: m - 1 });
+        }
+      }
+
       setModalOpen(false);
 
       showAlert({
@@ -194,10 +286,11 @@ export const Transactions: React.FC = () => {
         type: "success",
       });
 
-      // Refresh list and wallet balances in background so UI responds immediately
+      // Refresh list, wallet balances, and financial theme in background
       void Promise.all([
         fetchTransactions(),
         refreshWallets(),
+        syncTheme(),
       ]);
     } catch (err: any) {
       showAlert({
@@ -225,7 +318,7 @@ export const Transactions: React.FC = () => {
             message: "Transaksi telah berhasil dihapus dari catatan.",
             type: "success",
           });
-          void refreshWallets();
+          void Promise.all([refreshWallets(), syncTheme()]);
         } catch (err: any) {
           showAlert({
             title: "GAGAL MENGHAPUS",
@@ -418,6 +511,59 @@ export const Transactions: React.FC = () => {
             className="retro-btn text-[9px] py-1.5 px-3"
           >
             <Plus className="h-3.5 w-3.5" />{t("btn_new_transaction")}
+          </button>
+        </div>
+      </div>
+
+      {/* Month Switcher Bar (< MONTH YEAR > + Quick Toggles) */}
+      <div className="retro-box p-2.5 sm:p-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={handlePrevMonth}
+            className="retro-btn p-1.5 sm:p-2"
+            title={language === "en" ? "Previous Month" : "Bulan Sebelumnya"}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+
+          <div className="min-w-[155px] sm:min-w-[190px] text-center px-2 py-1 border-2 border-[var(--border-color)] bg-[var(--bg-card-subtle)] font-pixel text-[9px] sm:text-[10px] text-[var(--text-primary)] flex items-center justify-center gap-1.5">
+            <Calendar className="h-3 w-3 shrink-0" />
+            <span>{selectedMonthLabel}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleNextMonth}
+            className="retro-btn p-1.5 sm:p-2"
+            title={language === "en" ? "Next Month" : "Bulan Berikutnya"}
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleCurrentMonth}
+            className={`px-2.5 py-1.5 font-pixel text-[8px] border-2 border-[var(--border-color)] transition ${
+              isCurrentMonth && !startDate && !endDate
+                ? "bg-[var(--accent-color)] text-[var(--accent-text)] font-bold"
+                : "bg-[var(--bg-card-subtle)] text-[var(--text-primary)] hover:bg-[var(--accent-color)] hover:text-[var(--accent-text)]"
+            }`}
+          >
+            {language === "en" ? "THIS MONTH" : "BULAN INI"}
+          </button>
+          <button
+            type="button"
+            onClick={handleAllMonths}
+            className={`px-2.5 py-1.5 font-pixel text-[8px] border-2 border-[var(--border-color)] transition ${
+              selectedMonth === null && !startDate && !endDate
+                ? "bg-[var(--accent-color)] text-[var(--accent-text)] font-bold"
+                : "bg-[var(--bg-card-subtle)] text-[var(--text-primary)] hover:bg-[var(--accent-color)] hover:text-[var(--accent-text)]"
+            }`}
+          >
+            {language === "en" ? "ALL" : "SEMUA"}
           </button>
         </div>
       </div>

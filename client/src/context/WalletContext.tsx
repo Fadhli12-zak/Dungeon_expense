@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { api } from '../services/api';
 import { Wallet } from '../types';
 import { useAuth } from './AuthContext';
+import { useTheme } from './ThemeContext';
 
 interface WalletContextType {
   wallets: Wallet[];
@@ -19,6 +20,7 @@ const WalletContext = createContext<WalletContextType | undefined>(undefined);
 
 export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
+  const { syncTheme } = useTheme();
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [activeWalletId, setActiveWalletIdState] = useState<string | null>(() => {
     return localStorage.getItem('activeWalletId') || null;
@@ -60,6 +62,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } else {
       localStorage.removeItem('activeWalletId');
     }
+    void syncTheme(id);
   };
 
   const createWallet = async (data: { name: string; color: string; icon: string; initialBalance: number }) => {
