@@ -238,6 +238,8 @@ authRouter.post('/login', async (req: AuthenticatedRequest, res: Response) => {
       user: {
         id: user.id,
         email: user.email,
+        displayName: user.displayName,
+        avatarUrl: user.avatarUrl,
         createdAt: user.createdAt,
       },
     });
@@ -256,6 +258,8 @@ authRouter.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: 
       columns: {
         id: true,
         email: true,
+        displayName: true,
+        avatarUrl: true,
         createdAt: true,
       },
     });
@@ -267,5 +271,65 @@ authRouter.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: 
     return res.json({ user });
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'Gagal memuat profil' });
+  }
+});
+
+authRouter.put('/profile', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { displayName, avatarUrl } = req.body ?? {};
+    const updateData: { displayName?: string | null; avatarUrl?: string | null } = {};
+
+    if (displayName !== undefined) {
+      if (displayName !== null && typeof displayName !== 'string') {
+        return res.status(400).json({ error: 'Format nama tampilan tidak valid.' });
+      }
+      const trimmed = typeof displayName === 'string' ? displayName.trim() : null;
+      if (trimmed && trimmed.length > 100) {
+        return res.status(400).json({ error: 'Nama tampilan maksimal 100 karakter.' });
+      }
+      updateData.displayName = trimmed || null;
+    }
+
+    if (avatarUrl !== undefined) {
+      if (avatarUrl !== null && typeof avatarUrl !== 'string') {
+        return res.status(400).json({ error: 'Format foto profil tidak valid.' });
+      }
+      if (typeof avatarUrl === 'string' && avatarUrl.length > 0) {
+        const isDataImage = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(avatarUrl);
+        if (!isDataImage) {
+          return res.status(400).json({ error: 'Format gambar harus PNG, JPG, WEBP, atau GIF.' });
+        }
+        if (avatarUrl.length > 500_000) {
+          return res.status(400).json({ error: 'Ukuran foto terlalu besar setelah kompresi.' });
+        }
+        updateData.avatarUrl = avatarUrl;
+      } else {
+        updateData.avatarUrl = null;
+      }
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return res.status(400).json({ error: 'Tidak ada data profil yang diubah.' });
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set(updateData)
+      .where(eq(users.id, req.user!.userId))
+      .returning({
+        id: users.id,
+        email: users.email,
+        displayName: users.displayName,
+        avatarUrl: users.avatarUrl,
+        createdAt: users.createdAt,
+      });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'User tidak ditemukan' });
+    }
+
+    return res.json({ user: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Gagal memperbarui profil' });
   }
 });

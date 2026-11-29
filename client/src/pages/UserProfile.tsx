@@ -27,14 +27,50 @@ interface FeedbackItem {
   date: string;
 }
 
+const compressAvatarImage = (file: File, maxSize = 256): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("File bukan gambar yang valid."));
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let { width, height } = img;
+        if (width > height) {
+          if (width > maxSize) {
+            height = Math.round((height * maxSize) / width);
+            width = maxSize;
+          }
+        } else if (height > maxSize) {
+          width = Math.round((width * maxSize) / height);
+          height = maxSize;
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas tidak didukung browser."));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      img.src = event.target?.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+};
+
 export const UserProfile: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { user, updateProfile, logout } = useAuth();
   const { showAlert, showConfirm } = useAlert();
   const { t, language } = useLanguage();
 
-  // User Profile Customization state (stored in localStorage)
+  // User Profile state (synced with DB via AuthContext)
   const [userName, setUserName] = useState<string>("Player 1");
   const [userAvatar, setUserAvatar] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState<boolean>(false);
   const [isEditingName, setIsEditingName] = useState<boolean>(false);
   const [tempName, setTempName] = useState<string>("");
 
@@ -53,22 +89,18 @@ export const UserProfile: React.FC = () => {
   const [feedbackList, setFeedbackList] = useState<FeedbackItem[]>([]);
 
   useEffect(() => {
-    // Load local profile data
-    try {
-      const storedName = localStorage.getItem("cointomb_user_name");
-      const storedAvatar = localStorage.getItem("cointomb_user_avatar");
-      if (storedName) {
-        setUserName(storedName);
-        setTempName(storedName);
-      } else if (user?.email) {
-        const defaultName = user.email.split("@")[0];
-        setUserName(defaultName);
-        setTempName(defaultName);
-      }
-      if (storedAvatar) {
-        setUserAvatar(storedAvatar);
-      }
+    // Sync profile from DB user object (with email prefix fallback)
+    if (user?.displayName) {
+      setUserName(user.displayName);
+      setTempName(user.displayName);
+    } else if (user?.email) {
+      const defaultName = user.email.split("@")[0];
+      setUserName(defaultName);
+      setTempName(defaultName);
+    }
+    setUserAvatar(user?.avatarUrl ?? null);
 
+    try {
       const storedFeedbacks = localStorage.getItem("cointomb_feedbacks");
       if (storedFeedbacks) {
         setFeedbackList(JSON.parse(storedFeedbacks));
@@ -92,39 +124,66 @@ export const UserProfile: React.FC = () => {
       .catch((err) => console.error(err));
   }, [user]);
 
-  // Handle Avatar Image Upload
-  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Handle Avatar Image Upload (compressed & saved to DB)
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 2 * 1024 * 1024) {
+    if (!file.type.startsWith("image/")) {
       showAlert({
-        title: "UKURAN FOTO TERLALU BESAR",
-        message: "Maksimal ukuran foto adalah 2 MB.",
+        title: "FORMAT TIDAK DIDUKUNG",
+        message: "Pilih file gambar (PNG, JPG, WEBP, atau GIF).",
         type: "error",
       });
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (uploadEvent) => {
-      const base64 = uploadEvent.target?.result as string;
-      setUserAvatar(base64);
-      localStorage.setItem("cointomb_user_avatar", base64);
+    if (file.size > 5 * 1024 * 1024) {
+      showAlert({
+        title: "UKURAN FOTO TERLALU BESAR",
+        message: "Maksimal ukuran file adalah 5 MB.",
+        type: "error",
+      });
+      return;
+    }
+
+    try {
+      setUploadingAvatar(true);
+      const compressedBase64 = await compressAvatarImage(file, 256);
+      setUserAvatar(compressedBase64);
+      await updateProfile({ avatarUrl: compressedBase64 });
       showAlert({
         title: "FOTO BERHASIL DIPERBARUI",
-        message: "Foto profil kustom kamu berhasil diunggah!",
+        message: "Foto profil kamu berhasil disimpan ke database!",
         type: "success",
       });
-    };
-    reader.readAsDataURL(file);
+    } catch (err: any) {
+      setUserAvatar(user?.avatarUrl ?? null);
+      showAlert({
+        title: "GAGAL MENYIMPAN FOTO",
+        message: err.message || "Gagal mengunggah foto profil.",
+        type: "error",
+      });
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = "";
+    }
   };
 
-  const handleSaveName = () => {
-    if (!tempName.trim()) return;
-    setUserName(tempName.trim());
-    localStorage.setItem("cointomb_user_name", tempName.trim());
-    setIsEditingName(false);
+  const handleSaveName = async () => {
+    const trimmed = tempName.trim();
+    if (!trimmed) return;
+    try {
+      setUserName(trimmed);
+      setIsEditingName(false);
+      await updateProfile({ displayName: trimmed });
+    } catch (err: any) {
+      showAlert({
+        title: "GAGAL MENYIMPAN NAMA",
+        message: err.message || "Gagal memperbarui nama tampilan.",
+        type: "error",
+      });
+    }
   };
 
   const handleFeedbackSubmit = (e: React.FormEvent) => {
@@ -230,14 +289,17 @@ export const UserProfile: React.FC = () => {
 
             <label
               htmlFor="avatar-upload"
-              className="absolute -bottom-2 -right-2 p-1.5 border-2 border-[var(--border-color)] bg-[var(--accent-color)] text-[var(--accent-text)] hover:opacity-90 transition cursor-pointer shadow-[var(--glow-shadow-sm)]"
-              title="Unggah Foto Profil"
+              className={`absolute -bottom-2 -right-2 p-1.5 border-2 border-[var(--border-color)] bg-[var(--accent-color)] text-[var(--accent-text)] hover:opacity-90 transition cursor-pointer shadow-[var(--glow-shadow-sm)] ${
+                uploadingAvatar ? "opacity-50 pointer-events-none" : ""
+              }`}
+              title={uploadingAvatar ? "Menyimpan..." : "Unggah Foto Profil"}
             >
               <Camera className="h-3.5 w-3.5" />
               <input
                 id="avatar-upload"
                 type="file"
                 accept="image/*"
+                disabled={uploadingAvatar}
                 onChange={handleAvatarChange}
                 className="hidden"
               />

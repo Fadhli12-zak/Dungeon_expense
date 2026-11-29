@@ -1,10 +1,12 @@
 import React from "react";
 import { Link, useLocation } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useLanguage } from "../context/LanguageContext";
 import { User, Skull, Coins, Globe, ChevronDown } from "lucide-react";
 
 export const Navbar: React.FC = () => {
+  const { user } = useAuth();
   const { theme } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const location = useLocation();
@@ -97,15 +99,23 @@ export const Navbar: React.FC = () => {
 
             <Link
               to="/profile"
-              className={`h-8 w-8 sm:h-9 sm:w-9 rounded-circle border-2 flex items-center justify-center transition-all shrink-0 ${
+              className={`h-8 w-8 sm:h-9 sm:w-9 rounded-circle border-2 flex items-center justify-center overflow-hidden transition-all shrink-0 ${
                 isProfileActive
-                  ? "border-[var(--accent-color)] bg-[var(--accent-color)] text-[var(--accent-text)]"
+                  ? "border-[var(--accent-color)] bg-[var(--accent-color)] text-[var(--accent-text)] ring-2 ring-[var(--accent-color)]/40"
                   : "border-[var(--border-color)] bg-[var(--bg-card-subtle)] text-[var(--text-primary)] hover:bg-[var(--accent-color)] hover:text-[var(--accent-text)]"
               }`}
               title={t("nav_profile")}
               aria-label={t("nav_profile")}
             >
-              <User className="h-4 w-4" />
+              {user?.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.displayName || "Profile"}
+                  className="h-full w-full object-cover rounded-circle"
+                />
+              ) : (
+                <User className="h-4 w-4" />
+              )}
             </Link>
           </div>
         </div>

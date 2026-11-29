@@ -18,7 +18,7 @@ app.use(cors({
   credentials: true,
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 
 // Prevent HTTP caching on all API routes so client fetch always gets fresh data
 app.use('/api', (_req, res, next) => {
