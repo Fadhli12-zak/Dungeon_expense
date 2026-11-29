@@ -34,6 +34,7 @@ import {
   Globe,
   Check,
   Wallet,
+  ArrowLeftRight,
 } from "lucide-react";
 import {
   PieChart,
@@ -126,8 +127,9 @@ export const Dashboard: React.FC = () => {
   // Quick transaction modal
   const [showAddModal, setShowAddModal] = useState(false);
   const [formWalletId, setFormWalletId] = useState<string>("");
+  const [formToWalletId, setFormToWalletId] = useState<string>("");
   const [formAmount, setFormAmount] = useState("");
-  const [formType, setFormType] = useState<"EXPENSE" | "INCOME">("EXPENSE");
+  const [formType, setFormType] = useState<"EXPENSE" | "INCOME" | "TRANSFER">("EXPENSE");
   const [formCategoryId, setFormCategoryId] = useState("");
   const [formDate, setFormDate] = useState(getQuickDate(0));
   const [formNote, setFormNote] = useState("");
@@ -179,7 +181,9 @@ export const Dashboard: React.FC = () => {
 
   const handleOpenAddModal = () => {
     const defaultWallet = activeWalletId || (wallets[0]?.id ?? "");
+    const defaultTo = wallets.find((w) => w.id !== defaultWallet)?.id ?? "";
     setFormWalletId(defaultWallet);
+    setFormToWalletId(defaultTo);
     setFormAmount("");
     setFormType("EXPENSE");
     setFormCategoryId("");
@@ -206,13 +210,33 @@ export const Dashboard: React.FC = () => {
       return;
     }
 
+    if (formType === "TRANSFER") {
+      if (wallets.length < 2) {
+        showAlert({
+          title: "DOMPET TIDAK CUKUP",
+          message: "Kamu perlu minimal 2 dompet untuk melakukan transfer dana.",
+          type: "error",
+        });
+        return;
+      }
+      if (!formToWalletId || formToWalletId === formWalletId) {
+        showAlert({
+          title: "DOMPET TUJUAN TIDAK VALID",
+          message: "Pilih dompet tujuan yang berbeda dari dompet asal.",
+          type: "error",
+        });
+        return;
+      }
+    }
+
     try {
       setSubmitting(true);
       await api.post("/transactions", {
         walletId: formWalletId,
+        toWalletId: formType === "TRANSFER" ? formToWalletId : null,
         amount: rawAmount,
         type: formType,
-        categoryId: formCategoryId || null,
+        categoryId: formType === "TRANSFER" ? null : formCategoryId || null,
         note: formNote.trim() || null,
         date: getTransactionISO(formDate),
       });
@@ -889,27 +913,44 @@ export const Dashboard: React.FC = () => {
                   </td>
                   <td className="py-2">
                     <span className="retro-badge text-[7px] py-0.5 px-1 whitespace-nowrap">
-                      {tx.wallet?.name || "Wallet"}
+                      {tx.type === "TRANSFER"
+                        ? `${tx.wallet?.name || "Wallet"} → ${tx.toWallet?.name || "Wallet"}`
+                        : tx.wallet?.name || "Wallet"}
                     </span>
                   </td>
                   <td className="py-2">
                     <span className="flex items-center gap-1.5 font-bold text-[var(--text-primary)] text-xs whitespace-nowrap">
-                      <RetroIcon
-                        categoryName={tx.category?.name}
-                        name={tx.category?.icon}
-                        type={tx.type}
-                        className={`h-3.5 w-3.5 shrink-0 ${tx.type === "EXPENSE" ? "text-red-600" : "text-green-600"}`}
-                      />
-                      {tx.category?.name || t("no_category")}
+                      {tx.type === "TRANSFER" ? (
+                        <>
+                          <ArrowLeftRight className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                          <span>TRANSFER</span>
+                        </>
+                      ) : (
+                        <>
+                          <RetroIcon
+                            categoryName={tx.category?.name}
+                            name={tx.category?.icon}
+                            type={tx.type}
+                            className={`h-3.5 w-3.5 shrink-0 ${tx.type === "EXPENSE" ? "text-red-600" : "text-green-600"}`}
+                          />
+                          {tx.category?.name || t("no_category")}
+                        </>
+                      )}
                     </span>
                   </td>
                   <td className="py-2 text-[var(--text-muted)] text-xs truncate max-w-[150px]">
                     {tx.note || "-"}
                   </td>
                   <td
-                    className={`py-2 text-right font-arcade text-base sm:text-lg font-bold whitespace-nowrap ${tx.type === "EXPENSE" ? "text-red-600" : "text-green-600"}`}
+                    className={`py-2 text-right font-arcade text-base sm:text-lg font-bold whitespace-nowrap ${
+                      tx.type === "TRANSFER"
+                        ? "text-sky-500"
+                        : tx.type === "EXPENSE"
+                        ? "text-red-600"
+                        : "text-green-600"
+                    }`}
                   >
-                    {tx.type === "EXPENSE" ? "-" : "+"}
+                    {tx.type === "TRANSFER" ? "⇄ " : tx.type === "EXPENSE" ? "-" : "+"}
                     {formatCurrency(tx.amount)}
                   </td>
                 </tr>
@@ -937,15 +978,15 @@ export const Dashboard: React.FC = () => {
               {t("modal_quick_title")}
             </h3>
             <form onSubmit={handleCreateTransaction} className="space-y-3.5">
-              {/* Type Switcher with Semantic Red / Green */}
-              <div className="grid grid-cols-2 gap-2 p-1 border-2 border-[var(--border-color)] bg-[var(--bg-card-subtle)]">
+              {/* Type Switcher with Semantic Red / Green / Sky */}
+              <div className="grid grid-cols-3 gap-1.5 p-1 border-2 border-[var(--border-color)] bg-[var(--bg-card-subtle)]">
                 <button
                   type="button"
                   onClick={() => {
                     setFormType("EXPENSE");
                     setFormCategoryId("");
                   }}
-                  className={`py-1.5 font-pixel text-[8px] sm:text-[9px] transition ${
+                  className={`py-1.5 font-pixel text-[7px] sm:text-[8px] transition ${
                     formType === "EXPENSE"
                       ? "bg-red-600 text-white font-bold shadow-[var(--glow-shadow-sm)]"
                       : "text-[var(--text-muted)]"
@@ -959,7 +1000,7 @@ export const Dashboard: React.FC = () => {
                     setFormType("INCOME");
                     setFormCategoryId("");
                   }}
-                  className={`py-1.5 font-pixel text-[8px] sm:text-[9px] transition ${
+                  className={`py-1.5 font-pixel text-[7px] sm:text-[8px] transition ${
                     formType === "INCOME"
                       ? "bg-green-600 text-white font-bold shadow-[var(--glow-shadow-sm)]"
                       : "text-[var(--text-muted)]"
@@ -967,20 +1008,47 @@ export const Dashboard: React.FC = () => {
                 >
                   {t("opt_income")}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormType("TRANSFER");
+                    setFormCategoryId("");
+                    if (!formToWalletId || formToWalletId === formWalletId) {
+                      const other = wallets.find((w) => w.id !== formWalletId);
+                      setFormToWalletId(other?.id || "");
+                    }
+                  }}
+                  className={`py-1.5 font-pixel text-[7px] sm:text-[8px] transition ${
+                    formType === "TRANSFER"
+                      ? "bg-sky-600 text-white font-bold shadow-[var(--glow-shadow-sm)]"
+                      : "text-[var(--text-muted)]"
+                  }`}
+                >
+                  TRANSFER (⇄)
+                </button>
               </div>
 
               {/* Wallet Select */}
               <div>
                 <label className="block font-pixel text-[8px] text-[var(--text-muted)] mb-1 uppercase">
-                  {t("field_wallet")}
+                  {formType === "TRANSFER"
+                    ? language === "en"
+                      ? "FROM WALLET"
+                      : "DARI DOMPET (ASAL)"
+                    : t("field_wallet")}
                 </label>
                 <div className="relative flex items-center border-2 border-[var(--border-color)] bg-[var(--bg-card)] shadow-[var(--glow-shadow-sm)]">
                   <select
                     required
                     value={formWalletId}
                     onChange={(e) => {
-                      setFormWalletId(e.target.value);
+                      const nextFrom = e.target.value;
+                      setFormWalletId(nextFrom);
                       setFormCategoryId("");
+                      if (formType === "TRANSFER" && formToWalletId === nextFrom) {
+                        const other = wallets.find((w) => w.id !== nextFrom);
+                        setFormToWalletId(other?.id || "");
+                      }
                     }}
                     className="w-full appearance-none bg-transparent pl-3 pr-8 py-2 font-mono text-xs text-[var(--text-primary)] outline-none cursor-pointer"
                   >
@@ -995,6 +1063,39 @@ export const Dashboard: React.FC = () => {
                   </span>
                 </div>
               </div>
+
+              {/* Destination Wallet (only when Transfer) */}
+              {formType === "TRANSFER" && (
+                <div>
+                  <label className="block font-pixel text-[8px] text-[var(--text-muted)] mb-1 uppercase">
+                    {language === "en" ? "TO WALLET" : "KE DOMPET (TUJUAN)"}
+                  </label>
+                  <div className="relative flex items-center border-2 border-sky-600 bg-[var(--bg-card)] shadow-[var(--glow-shadow-sm)]">
+                    <select
+                      required
+                      value={formToWalletId}
+                      onChange={(e) => setFormToWalletId(e.target.value)}
+                      className="w-full appearance-none bg-transparent pl-3 pr-8 py-2 font-mono text-xs text-[var(--text-primary)] outline-none cursor-pointer"
+                    >
+                      {wallets
+                        .filter((w) => w.id !== formWalletId)
+                        .map((w) => (
+                          <option key={w.id} value={w.id}>
+                            {w.name} (Saldo: {formatCurrency(w.balance || 0)})
+                          </option>
+                        ))}
+                    </select>
+                    <span className="absolute right-0 top-0 bottom-0 px-2.5 bg-[var(--bg-card-subtle)] border-l-2 border-sky-600 text-[var(--text-primary)] flex items-center justify-center pointer-events-none select-none">
+                      <ChevronDown className="h-3.5 w-3.5 stroke-[2.5]" />
+                    </span>
+                  </div>
+                  <p className="font-mono text-[10px] text-sky-500 mt-1">
+                    {language === "en"
+                      ? "Transfers move balance between wallets without counting as expense or income."
+                      : "Transfer memindahkan saldo antar dompet tanpa dihitung sebagai pengeluaran/pemasukan."}
+                  </p>
+                </div>
+              )}
 
               {/* Date Option with Clean 3 Preset Buttons + Full Date Input */}
               <div>
@@ -1088,28 +1189,30 @@ export const Dashboard: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block font-pixel text-[8px] text-[var(--text-muted)] mb-1 uppercase">
-                  {t("field_category")}
-                </label>
-                <div className="relative flex items-center border-2 border-[var(--border-color)] bg-[var(--bg-card)] shadow-[var(--glow-shadow-sm)]">
-                  <select
-                    value={formCategoryId}
-                    onChange={(e) => setFormCategoryId(e.target.value)}
-                    className="w-full appearance-none bg-transparent pl-3 pr-8 py-2 font-mono text-xs text-[var(--text-primary)] outline-none cursor-pointer"
-                  >
-                    <option value="">{t("no_category")}</option>
-                    {filteredCategoriesForModal.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="absolute right-0 top-0 bottom-0 px-2.5 bg-[var(--bg-card-subtle)] border-l-2 border-[var(--border-color)] text-[var(--text-primary)] flex items-center justify-center pointer-events-none select-none">
-                    <ChevronDown className="h-3.5 w-3.5 stroke-[2.5]" />
-                  </span>
+              {formType !== "TRANSFER" && (
+                <div>
+                  <label className="block font-pixel text-[8px] text-[var(--text-muted)] mb-1 uppercase">
+                    {t("field_category")}
+                  </label>
+                  <div className="relative flex items-center border-2 border-[var(--border-color)] bg-[var(--bg-card)] shadow-[var(--glow-shadow-sm)]">
+                    <select
+                      value={formCategoryId}
+                      onChange={(e) => setFormCategoryId(e.target.value)}
+                      className="w-full appearance-none bg-transparent pl-3 pr-8 py-2 font-mono text-xs text-[var(--text-primary)] outline-none cursor-pointer"
+                    >
+                      <option value="">{t("no_category")}</option>
+                      {filteredCategoriesForModal.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="absolute right-0 top-0 bottom-0 px-2.5 bg-[var(--bg-card-subtle)] border-l-2 border-[var(--border-color)] text-[var(--text-primary)] flex items-center justify-center pointer-events-none select-none">
+                      <ChevronDown className="h-3.5 w-3.5 stroke-[2.5]" />
+                    </span>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div>
                 <label className="block font-pixel text-[8px] text-[var(--text-muted)] mb-1 uppercase">

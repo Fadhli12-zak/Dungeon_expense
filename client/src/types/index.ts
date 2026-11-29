@@ -38,12 +38,19 @@ export interface Transaction {
   id: string;
   userId: string;
   walletId: string;
+  toWalletId?: string | null;
   categoryId?: string | null;
   amount: string;
-  type: 'EXPENSE' | 'INCOME';
+  type: 'EXPENSE' | 'INCOME' | 'TRANSFER';
   date: string;
   note?: string | null;
   wallet?: {
+    id: string;
+    name: string;
+    color: string;
+    icon: string;
+  } | null;
+  toWallet?: {
     id: string;
     name: string;
     color: string;

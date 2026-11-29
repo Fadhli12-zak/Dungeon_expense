@@ -1,5 +1,5 @@
 import { Router, Response } from "express";
-import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
+import { eq, and, or, gte, lte, sql, desc } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { transactions, categories, wallets } from "../db/schema.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
@@ -108,13 +108,32 @@ analyticsRouter.get(
         sumQuery("INCOME"),
       ]);
 
-      // Initial balance calculation (for balance accuracy)
+      // Initial balance & transfer net calculation (for balance accuracy)
       let initialBalanceTotal = 0;
+      let transferNet = 0;
       if (walletId && walletId !== "null" && walletId !== "undefined") {
-        const w = await db.query.wallets.findFirst({
-          where: and(eq(wallets.id, walletId), eq(wallets.userId, userId)),
-        });
+        const [w, transferRow] = await Promise.all([
+          db.query.wallets.findFirst({
+            where: and(eq(wallets.id, walletId), eq(wallets.userId, userId)),
+          }),
+          db
+            .select({
+              net: sql<string>`COALESCE(SUM(CASE WHEN ${transactions.toWalletId} = ${walletId} THEN ${transactions.amount} ELSE -${transactions.amount} END), 0)`,
+            })
+            .from(transactions)
+            .where(
+              and(
+                eq(transactions.userId, userId),
+                eq(transactions.type, "TRANSFER"),
+                or(
+                  eq(transactions.walletId, walletId),
+                  eq(transactions.toWalletId, walletId),
+                ),
+              ),
+            ),
+        ]);
         initialBalanceTotal = parseFloat(w?.initialBalance || "0");
+        transferNet = parseFloat(transferRow[0]?.net || "0");
       } else {
         const userWallets = await db
           .select()
@@ -142,7 +161,7 @@ analyticsRouter.get(
           income: monthIncome,
           net: monthIncome - monthExpense,
         },
-        balance: initialBalanceTotal + (allTimeIncome - allTimeExpense),
+        balance: initialBalanceTotal + (allTimeIncome - allTimeExpense) + transferNet,
         initialBalance: initialBalanceTotal,
         allTime: { expense: allTimeExpense, income: allTimeIncome },
         mode: walletId && walletId !== "null" ? "PER_WALLET" : "UNION",

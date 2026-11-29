@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
-import { eq, and, gte, lte, desc } from 'drizzle-orm';
+import { eq, and, or, gte, lte, desc } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../db/index.js';
 import { transactions, categories, wallets } from '../db/schema.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
@@ -8,11 +9,14 @@ import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
 export const transactionsRouter = Router();
 transactionsRouter.use(authenticateToken);
 
+const toWallets = alias(wallets, 'to_wallets');
+
 const transactionSchema = z.object({
   walletId: z.string().uuid(),
+  toWalletId: z.string().uuid().optional().nullable(),
   categoryId: z.string().uuid().optional().nullable(),
   amount: z.coerce.number().positive(),
-  type: z.enum(['EXPENSE', 'INCOME']),
+  type: z.enum(['EXPENSE', 'INCOME', 'TRANSFER']),
   date: z.string().or(z.date()).optional(),
   note: z.string().max(500).optional().nullable(),
 });
@@ -25,10 +29,10 @@ transactionsRouter.get('/', async (req: AuthenticatedRequest, res: Response) => 
     const conditions: any[] = [eq(transactions.userId, userId)];
 
     if (walletId && typeof walletId === 'string' && walletId !== 'null' && walletId !== 'undefined') {
-      conditions.push(eq(transactions.walletId, walletId));
+      conditions.push(or(eq(transactions.walletId, walletId), eq(transactions.toWalletId, walletId)));
     }
 
-    if (type && (type === 'EXPENSE' || type === 'INCOME')) {
+    if (type && (type === 'EXPENSE' || type === 'INCOME' || type === 'TRANSFER')) {
       conditions.push(eq(transactions.type, type as string));
     }
 
@@ -51,6 +55,7 @@ transactionsRouter.get('/', async (req: AuthenticatedRequest, res: Response) => 
         id: transactions.id,
         userId: transactions.userId,
         walletId: transactions.walletId,
+        toWalletId: transactions.toWalletId,
         categoryId: transactions.categoryId,
         amount: transactions.amount,
         type: transactions.type,
@@ -62,6 +67,12 @@ transactionsRouter.get('/', async (req: AuthenticatedRequest, res: Response) => 
           color: wallets.color,
           icon: wallets.icon,
         },
+        toWallet: {
+          id: toWallets.id,
+          name: toWallets.name,
+          color: toWallets.color,
+          icon: toWallets.icon,
+        },
         category: {
           id: categories.id,
           name: categories.name,
@@ -71,6 +82,7 @@ transactionsRouter.get('/', async (req: AuthenticatedRequest, res: Response) => 
       })
       .from(transactions)
       .leftJoin(wallets, eq(transactions.walletId, wallets.id))
+      .leftJoin(toWallets, eq(transactions.toWalletId, toWallets.id))
       .leftJoin(categories, eq(transactions.categoryId, categories.id))
       .where(and(...conditions))
       .orderBy(desc(transactions.date), desc(transactions.id))
@@ -91,14 +103,29 @@ transactionsRouter.post('/', async (req: AuthenticatedRequest, res: Response) =>
     }
 
     const userId = req.user!.userId;
-    const { walletId, amount, type, categoryId, date, note } = parse.data;
+    const { walletId, toWalletId, amount, type, categoryId, date, note } = parse.data;
 
-    // Verify wallet
+    // Verify source wallet
     const wallet = await db.query.wallets.findFirst({
       where: and(eq(wallets.id, walletId), eq(wallets.userId, userId)),
     });
     if (!wallet) {
-      return res.status(404).json({ error: 'Wallet tidak valid' });
+      return res.status(404).json({ error: 'Dompet asal tidak valid' });
+    }
+
+    if (type === 'TRANSFER') {
+      if (!toWalletId) {
+        return res.status(400).json({ error: 'Dompet tujuan wajib dipilih untuk transfer' });
+      }
+      if (toWalletId === walletId) {
+        return res.status(400).json({ error: 'Dompet asal dan dompet tujuan tidak boleh sama' });
+      }
+      const destWallet = await db.query.wallets.findFirst({
+        where: and(eq(wallets.id, toWalletId), eq(wallets.userId, userId)),
+      });
+      if (!destWallet) {
+        return res.status(404).json({ error: 'Dompet tujuan tidak valid' });
+      }
     }
 
     const [created] = await db
@@ -106,7 +133,8 @@ transactionsRouter.post('/', async (req: AuthenticatedRequest, res: Response) =>
       .values({
         userId,
         walletId,
-        categoryId: categoryId || null,
+        toWalletId: type === 'TRANSFER' ? toWalletId || null : null,
+        categoryId: type === 'TRANSFER' ? null : categoryId || null,
         amount: amount.toString(),
         type,
         date: date ? new Date(date) : new Date(),
@@ -130,6 +158,24 @@ transactionsRouter.put('/:id', async (req: AuthenticatedRequest, res: Response) 
     const userId = req.user!.userId;
     const id = req.params.id;
     const data: any = { ...parse.data };
+
+    if (data.type === 'TRANSFER') {
+      if (!data.toWalletId) {
+        return res.status(400).json({ error: 'Dompet tujuan wajib dipilih untuk transfer' });
+      }
+      if (data.walletId && data.toWalletId === data.walletId) {
+        return res.status(400).json({ error: 'Dompet asal dan dompet tujuan tidak boleh sama' });
+      }
+      const destWallet = await db.query.wallets.findFirst({
+        where: and(eq(wallets.id, data.toWalletId), eq(wallets.userId, userId)),
+      });
+      if (!destWallet) {
+        return res.status(404).json({ error: 'Dompet tujuan tidak valid' });
+      }
+      data.categoryId = null;
+    } else if (data.type === 'EXPENSE' || data.type === 'INCOME') {
+      data.toWalletId = null;
+    }
 
     if (data.amount !== undefined) {
       data.amount = data.amount.toString();

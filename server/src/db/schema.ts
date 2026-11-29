@@ -57,11 +57,14 @@ export const transactions = pgTable("transactions", {
   walletId: uuid("wallet_id")
     .notNull()
     .references(() => wallets.id, { onDelete: "cascade" }),
+  toWalletId: uuid("to_wallet_id").references(() => wallets.id, {
+    onDelete: "cascade",
+  }),
   categoryId: uuid("category_id").references(() => categories.id, {
     onDelete: "set null",
   }),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
-  type: varchar("type", { length: 20 }).notNull(), // 'EXPENSE' | 'INCOME'
+  type: varchar("type", { length: 20 }).notNull(), // 'EXPENSE' | 'INCOME' | 'TRANSFER'
   date: timestamp("date", { withTimezone: true }).defaultNow().notNull(),
   note: text("note"),
 });

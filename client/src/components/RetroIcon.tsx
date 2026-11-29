@@ -14,7 +14,7 @@ import {
 interface RetroIconProps {
   name?: string;
   categoryName?: string;
-  type?: 'EXPENSE' | 'INCOME';
+  type?: 'EXPENSE' | 'INCOME' | 'TRANSFER';
   className?: string;
 }
 

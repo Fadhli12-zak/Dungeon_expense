@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
-import { eq, and, sql } from 'drizzle-orm';
+import { eq, and, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { wallets, transactions, categories } from '../db/schema.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
@@ -41,13 +41,18 @@ walletsRouter.get('/', async (req: AuthenticatedRequest, res: Response) => {
         icon: wallets.icon,
         initialBalance: wallets.initialBalance,
         createdAt: wallets.createdAt,
-        totalIncome: sql<string>`COALESCE(SUM(CASE WHEN ${transactions.type} = 'INCOME' THEN ${transactions.amount} ELSE 0 END), 0)`,
-        totalExpense: sql<string>`COALESCE(SUM(CASE WHEN ${transactions.type} = 'EXPENSE' THEN ${transactions.amount} ELSE 0 END), 0)`,
+        totalIncome: sql<string>`COALESCE(SUM(CASE WHEN ${transactions.type} = 'INCOME' AND ${transactions.walletId} = ${wallets.id} THEN ${transactions.amount} ELSE 0 END), 0)`,
+        totalExpense: sql<string>`COALESCE(SUM(CASE WHEN ${transactions.type} = 'EXPENSE' AND ${transactions.walletId} = ${wallets.id} THEN ${transactions.amount} ELSE 0 END), 0)`,
+        transferIn: sql<string>`COALESCE(SUM(CASE WHEN ${transactions.type} = 'TRANSFER' AND ${transactions.toWalletId} = ${wallets.id} THEN ${transactions.amount} ELSE 0 END), 0)`,
+        transferOut: sql<string>`COALESCE(SUM(CASE WHEN ${transactions.type} = 'TRANSFER' AND ${transactions.walletId} = ${wallets.id} THEN ${transactions.amount} ELSE 0 END), 0)`,
       })
       .from(wallets)
       .leftJoin(
         transactions,
-        and(eq(transactions.walletId, wallets.id), eq(transactions.userId, userId))
+        and(
+          eq(transactions.userId, userId),
+          or(eq(transactions.walletId, wallets.id), eq(transactions.toWalletId, wallets.id))
+        )
       )
       .where(eq(wallets.userId, userId))
       .groupBy(wallets.id)
@@ -56,12 +61,20 @@ walletsRouter.get('/', async (req: AuthenticatedRequest, res: Response) => {
     const enriched = rows.map((w) => {
       const totalIncome = parseFloat(w.totalIncome || '0');
       const totalExpense = parseFloat(w.totalExpense || '0');
+      const transferIn = parseFloat(w.transferIn || '0');
+      const transferOut = parseFloat(w.transferOut || '0');
       const initial = parseFloat(w.initialBalance || '0');
       return {
-        ...w,
+        id: w.id,
+        userId: w.userId,
+        name: w.name,
+        color: w.color,
+        icon: w.icon,
+        initialBalance: w.initialBalance,
+        createdAt: w.createdAt,
         totalIncome,
         totalExpense,
-        balance: initial + totalIncome - totalExpense,
+        balance: initial + totalIncome - totalExpense + transferIn - transferOut,
       };
     });
 
