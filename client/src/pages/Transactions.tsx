@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { api } from "../services/api";
 import { useWallet } from "../context/WalletContext";
 import { useAlert } from "../context/AlertContext";
@@ -6,7 +6,6 @@ import { useLanguage } from "../context/LanguageContext";
 import { Transaction, Category } from "../types";
 import {
   formatCurrency,
-  formatDate,
   exportToExcel,
   exportToCSV,
   exportToPDF,
@@ -27,6 +26,8 @@ import {
   Search,
   Download,
   ChevronDown,
+  ChevronRight,
+  Calendar,
 } from "lucide-react";
 
 const getQuickDate = (offset: number): string => {
@@ -259,6 +260,108 @@ export const Transactions: React.FC = () => {
 
   const netFilteredTotal = totalFilteredIncome - totalFilteredExpense;
 
+  const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
+
+  const toggleMonth = (monthKey: string) => {
+    setCollapsedMonths((prev) => ({ ...prev, [monthKey]: !prev[monthKey] }));
+  };
+
+  // Group filtered transactions by Month (YYYY-MM) -> Day (YYYY-MM-DD)
+  const groupedByMonth = useMemo(() => {
+    const locale = language === "en" ? "en-US" : "id-ID";
+    const sorted = [...filteredTransactions].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+    );
+
+    interface DayGroup {
+      dayKey: string;
+      shortDate: string;
+      weekday: string;
+      totalIncome: number;
+      totalExpense: number;
+      net: number;
+      items: Transaction[];
+    }
+
+    interface MonthGroup {
+      monthKey: string;
+      monthLabel: string;
+      totalIncome: number;
+      totalExpense: number;
+      net: number;
+      count: number;
+      days: DayGroup[];
+    }
+
+    const monthMap = new Map<string, MonthGroup & { dayMap: Map<string, DayGroup> }>();
+
+    for (const tx of sorted) {
+      const dt = new Date(tx.date);
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, "0");
+      const d = String(dt.getDate()).padStart(2, "0");
+      const monthKey = `${y}-${m}`;
+      const dayKey = `${y}-${m}-${d}`;
+      const amount = Number(tx.amount || 0);
+
+      let monthGroup = monthMap.get(monthKey);
+      if (!monthGroup) {
+        const monthLabel = dt
+          .toLocaleDateString(locale, { month: "long", year: "numeric" })
+          .toUpperCase();
+        monthGroup = {
+          monthKey,
+          monthLabel,
+          totalIncome: 0,
+          totalExpense: 0,
+          net: 0,
+          count: 0,
+          days: [],
+          dayMap: new Map(),
+        };
+        monthMap.set(monthKey, monthGroup);
+      }
+
+      if (tx.type === "INCOME") {
+        monthGroup.totalIncome += amount;
+      } else {
+        monthGroup.totalExpense += amount;
+      }
+      monthGroup.net = monthGroup.totalIncome - monthGroup.totalExpense;
+      monthGroup.count += 1;
+
+      let dayGroup = monthGroup.dayMap.get(dayKey);
+      if (!dayGroup) {
+        const shortDate = dt.toLocaleDateString(locale, {
+          month: "short",
+          day: "numeric",
+        });
+        const weekday = dt.toLocaleDateString(locale, { weekday: "long" });
+        dayGroup = {
+          dayKey,
+          shortDate,
+          weekday,
+          totalIncome: 0,
+          totalExpense: 0,
+          net: 0,
+          items: [],
+        };
+        monthGroup.dayMap.set(dayKey, dayGroup);
+        monthGroup.days.push(dayGroup);
+      }
+
+      if (tx.type === "INCOME") {
+        dayGroup.totalIncome += amount;
+      } else {
+        dayGroup.totalExpense += amount;
+      }
+      dayGroup.net = dayGroup.totalIncome - dayGroup.totalExpense;
+      dayGroup.items.push(tx);
+    }
+
+    return Array.from(monthMap.values());
+  }, [filteredTransactions, language]);
+
   const availableCategoriesForForm = categories.filter(
     (c) => c.walletId === formWalletId && c.type === formType,
   );
@@ -437,192 +540,223 @@ export const Transactions: React.FC = () => {
         )}
       </div>
 
-      {/* Transactions Table */}
-      <div className="retro-box overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[650px] text-left font-mono text-xs">
-            <thead className="border-b-2 border-[var(--border-color)] bg-[var(--bg-card-subtle)] font-pixel text-[8px] text-[var(--text-muted)]">
-              <tr>
-                <th className="px-3 py-2.5">{t("col_date")}</th>
-                <th className="px-3 py-2.5">{t("col_wallet")}</th>
-                <th className="px-3 py-2.5">{t("field_category_type")}</th>
-                <th className="px-3 py-2.5">{t("col_category")}</th>
-                <th className="px-3 py-2.5">{t("col_note")}</th>
-                <th className="px-3 py-2.5 text-right">{t("col_amount")}</th>
-                <th className="px-3 py-2.5 text-right">{t("col_actions")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-color)]">
-              {filteredTransactions.map((tx) => (
-                <tr
-                  key={tx.id}
-                  className="hover:bg-[var(--bg-card-subtle)] transition"
-                >
-                  <td className="px-3 py-2.5 text-[var(--text-muted)] whitespace-nowrap">
-                    {formatDate(tx.date, language)}
-                  </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">
-                    <span className="retro-badge text-[7px] py-0.5 px-1.5">
-                      {tx.wallet?.name || "Wallet"}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">
-                    <span
-                      className={`font-pixel text-[7px] px-1 py-0.5 border ${
-                        tx.type === "EXPENSE"
-                          ? "border-red-600 text-red-600 bg-red-950/20 font-bold"
-                          : "border-green-600 text-green-600 bg-green-950/20 font-bold"
-                      }`}
-                    >
-                      {tx.type === "EXPENSE" ? "KELUAR" : "MASUK"}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">
-                    <span className="flex items-center gap-1.5 font-bold text-[var(--text-primary)]">
-                      <RetroIcon
-                        categoryName={tx.category?.name}
-                        name={tx.category?.icon}
-                        type={tx.type}
-                        className={`h-3.5 w-3.5 ${tx.type === "EXPENSE" ? "text-red-600" : "text-green-600"}`}
-                      />
-                      {tx.category?.name || "Tanpa Kategori"}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2.5 text-[var(--text-muted)] max-w-xs truncate">
-                    {tx.note || "-"}
-                  </td>
-                  <td
-                    className={`px-3 py-2.5 text-right font-arcade text-base sm:text-lg font-bold whitespace-nowrap ${
-                      tx.type === "EXPENSE" ? "text-red-600" : "text-green-600"
-                    }`}
-                  >
-                    {tx.type === "EXPENSE" ? "-" : "+"}
-                    {formatCurrency(tx.amount)}
-                  </td>
-                  <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        onClick={() => handleOpenEditModal(tx)}
-                        className="p-1 border border-[var(--border-color)] hover:bg-[var(--accent-color)] hover:text-[var(--accent-text)] transition"
-                        title="Edit"
-                      >
-                        <Edit2 className="h-3 w-3" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(tx.id, tx.amount, tx.type)}
-                        className="p-1 border border-[var(--border-color)] hover:bg-[var(--accent-color)] hover:text-[var(--accent-text)] transition"
-                        title="Hapus"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+      {/* Grouped Transactions List (Per Month -> Per Date) */}
+      <div className="space-y-5">
+        {groupedByMonth.map((month) => {
+          const isCollapsed = !!collapsedMonths[month.monthKey];
+          return (
+            <div key={month.monthKey} className="retro-box overflow-hidden">
+              {/* Month Header Banner */}
+              <button
+                type="button"
+                onClick={() => toggleMonth(month.monthKey)}
+                className="w-full px-3.5 sm:px-4 py-3 bg-[var(--accent-color)] text-[var(--accent-text)] border-b-[3px] border-[var(--border-color)] flex flex-wrap items-center justify-between gap-2 text-left transition hover:opacity-95"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {isCollapsed ? (
+                    <ChevronRight className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0" />
+                  )}
+                  <Calendar className="h-3.5 w-3.5 shrink-0" />
+                  <span className="font-pixel text-[10px] sm:text-xs tracking-wide truncate">
+                    {month.monthLabel}
+                  </span>
+                  <span className="font-pixel text-[7px] px-1.5 py-0.5 border border-current opacity-85 shrink-0">
+                    {month.count} LOGS
+                  </span>
+                </div>
 
-              {filteredTransactions.length === 0 && !loading && (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-8 text-center font-pixel text-[9px] text-[var(--text-muted)]"
-                  >
-                    {t("empty_transactions")}
-                  </td>
-                </tr>
+                <div className="flex items-center gap-3 font-arcade text-sm sm:text-base font-bold">
+                  {month.totalIncome > 0 && (
+                    <span className="text-green-500">
+                      +{formatCurrency(month.totalIncome)}
+                    </span>
+                  )}
+                  {month.totalExpense > 0 && (
+                    <span className="text-red-500">
+                      -{formatCurrency(month.totalExpense)}
+                    </span>
+                  )}
+                </div>
+              </button>
+
+              {/* Days inside Month */}
+              {!isCollapsed && (
+                <div className="p-3 sm:p-4 space-y-5 bg-[var(--bg-card)]">
+                  {month.days.map((day) => (
+                    <div key={day.dayKey} className="space-y-2">
+                      {/* Day Sub-Header (Date + Weekday on left, Daily Subtotal on right) */}
+                      <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b-2 border-dashed border-[var(--border-color)]">
+                        <div className="flex items-baseline gap-2 min-w-0">
+                          <span className="font-pixel text-[9px] sm:text-[10px] text-[var(--text-primary)] uppercase">
+                            {day.shortDate}
+                          </span>
+                          <span className="font-mono text-[11px] sm:text-xs text-[var(--text-muted)]">
+                            {day.weekday}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2 font-mono text-xs font-bold shrink-0">
+                          {day.net !== 0 ? (
+                            <span
+                              className={
+                                day.net > 0 ? "text-green-600" : "text-red-600"
+                              }
+                            >
+                              {day.net > 0 ? "+" : "-"}
+                              {formatCurrency(Math.abs(day.net))}
+                            </span>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">
+                              {formatCurrency(0)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Transaction Items under this Date */}
+                      <div className="space-y-2">
+                        {day.items.map((tx) => (
+                          <div
+                            key={tx.id}
+                            className="p-2.5 sm:p-3 border-2 border-[var(--border-color)] bg-[var(--bg-card-subtle)] hover:bg-[var(--bg-card)] transition flex items-center justify-between gap-2.5 shadow-[var(--glow-shadow-sm)]"
+                          >
+                            {/* Left: Category Icon + Note/Category + Wallet */}
+                            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                              <div
+                                className="h-9 w-9 border-2 border-[var(--border-color)] bg-[var(--bg-card)] flex items-center justify-center shrink-0 relative"
+                                style={{
+                                  borderColor:
+                                    tx.category?.color || "var(--border-color)",
+                                }}
+                              >
+                                <RetroIcon
+                                  categoryName={tx.category?.name}
+                                  name={tx.category?.icon}
+                                  type={tx.type}
+                                  className={`h-4 w-4 ${
+                                    tx.type === "EXPENSE"
+                                      ? "text-red-600"
+                                      : "text-green-600"
+                                  }`}
+                                />
+                              </div>
+
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="font-mono text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                                    {tx.note ||
+                                      tx.category?.name ||
+                                      "Tanpa Kategori"}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                  <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)]">
+                                    <span
+                                      className="h-2 w-2 shrink-0 border border-[var(--border-color)]"
+                                      style={{
+                                        backgroundColor:
+                                          tx.category?.color || "#94a3b8",
+                                      }}
+                                    />
+                                    <span className="truncate max-w-[130px] sm:max-w-[200px]">
+                                      {tx.category?.name || "Tanpa Kategori"}
+                                    </span>
+                                  </span>
+                                  <span className="retro-badge text-[6px] sm:text-[7px] py-0 px-1">
+                                    {tx.wallet?.name || "Wallet"}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Right: Amount + Edit/Delete Actions */}
+                            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                              <span
+                                className={`font-arcade text-base sm:text-xl font-bold whitespace-nowrap ${
+                                  tx.type === "EXPENSE"
+                                    ? "text-red-600"
+                                    : "text-green-600"
+                                }`}
+                              >
+                                {tx.type === "EXPENSE" ? "-" : "+"}
+                                {formatCurrency(tx.amount)}
+                              </span>
+
+                              <div className="flex items-center gap-1">
+                                <button
+                                  onClick={() => handleOpenEditModal(tx)}
+                                  className="p-1 border border-[var(--border-color)] bg-[var(--bg-card)] hover:bg-[var(--accent-color)] hover:text-[var(--accent-text)] transition"
+                                  title="Edit"
+                                >
+                                  <Edit2 className="h-3 w-3" />
+                                </button>
+                                <button
+                                  onClick={() =>
+                                    handleDelete(tx.id, tx.amount, tx.type)
+                                  }
+                                  className="p-1 border border-[var(--border-color)] bg-[var(--bg-card)] hover:bg-[var(--accent-color)] hover:text-[var(--accent-text)] transition"
+                                  title="Hapus"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
-            </tbody>
+            </div>
+          );
+        })}
 
-            {/* Highlighted Footer Summary Row (Total by active filters) */}
-            {filteredTransactions.length > 0 && (
-              <tfoot className="border-t-[3px] border-[var(--border-color)] bg-[var(--bg-card-subtle)] font-mono text-xs">
-                <tr>
-                  <td colSpan={5} className="px-3 py-3 align-middle">
-                    <div className="flex items-center gap-2">
-                      <span className="retro-badge bg-[var(--accent-color)] text-[var(--accent-text)] text-[8px] py-1 px-2 font-pixel shadow-[var(--glow-shadow-sm)]">
-                        TOTAL
-                      </span>
-                      <span className="font-pixel text-[8px] sm:text-[9px] text-[var(--text-primary)]">
-                        {filteredTransactions.length} LOGS
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-3 py-3 text-right whitespace-nowrap">
-                    <div className="flex flex-col items-end gap-1 font-mono">
-                      <div className="flex items-center justify-end gap-2">
-                        <span className="font-pixel text-[8px] text-[var(--text-muted)]">
-                          {t("label_in")}
-                        </span>
-                        <span className="font-arcade text-base sm:text-lg font-bold text-green-600">
-                          +{formatCurrency(totalFilteredIncome)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-end gap-2">
-                        <span className="font-pixel text-[8px] text-[var(--text-muted)]">
-                          {t("label_out")}
-                        </span>
-                        <span className="font-arcade text-base sm:text-lg font-bold text-red-600">
-                          -{formatCurrency(totalFilteredExpense)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-end gap-2 pt-1 border-t border-[var(--border-color)]">
-                        <span className="font-pixel text-[8px] text-[var(--text-primary)] font-bold">
-                          NET :
-                        </span>
-                        <span
-                          className={`font-arcade text-base sm:text-lg font-bold ${
-                            netFilteredTotal >= 0
-                              ? "text-green-600"
-                              : "text-red-600"
-                          }`}
-                        >
-                          {netFilteredTotal >= 0 ? "+" : "-"}
-                          {formatCurrency(Math.abs(netFilteredTotal))}
-                        </span>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-3 py-3"></td>
-                </tr>
-              </tfoot>
-            )}
-          </table>
-        </div>
+        {filteredTransactions.length === 0 && !loading && (
+          <div className="retro-box px-4 py-10 text-center font-pixel text-[9px] text-[var(--text-muted)]">
+            {t("empty_transactions")}
+          </div>
+        )}
 
-        {/* Mobile / Horizontal-Scroll Friendly Highlighted Summary Bar */}
+        {/* Grand Total Summary Footer Bar */}
         {filteredTransactions.length > 0 && (
-          <div className="p-3 bg-[var(--bg-card-subtle)] border-t-[3px] border-[var(--border-color)] flex flex-wrap items-center justify-between gap-3 font-mono text-xs sm:hidden">
+          <div className="retro-box p-3.5 sm:p-4 bg-[var(--bg-card-subtle)] flex flex-wrap items-center justify-between gap-3 font-mono text-xs">
             <div className="flex items-center gap-2">
-              <span className="retro-badge bg-[var(--accent-color)] text-[var(--accent-text)] text-[7px] py-1 px-1.5 font-pixel">
+              <span className="retro-badge bg-[var(--accent-color)] text-[var(--accent-text)] text-[8px] py-1 px-2 font-pixel shadow-[var(--glow-shadow-sm)]">
                 TOTAL
               </span>
-              <span className="font-pixel text-[8px] text-[var(--text-primary)]">
+              <span className="font-pixel text-[8px] sm:text-[9px] text-[var(--text-primary)]">
                 {filteredTransactions.length} LOGS
               </span>
             </div>
 
-            <div className="flex flex-col items-end gap-1 font-mono">
-              <div className="flex items-center gap-2">
-                <span className="font-pixel text-[7px] text-[var(--text-muted)]">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-5 font-mono">
+              <div className="flex items-center gap-1.5">
+                <span className="font-pixel text-[7px] sm:text-[8px] text-[var(--text-muted)]">
                   {t("label_in")}
                 </span>
-                <span className="font-arcade text-sm font-bold text-green-600">
+                <span className="font-arcade text-base sm:text-lg font-bold text-green-600">
                   +{formatCurrency(totalFilteredIncome)}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="font-pixel text-[7px] text-[var(--text-muted)]">
+              <div className="flex items-center gap-1.5">
+                <span className="font-pixel text-[7px] sm:text-[8px] text-[var(--text-muted)]">
                   {t("label_out")}
                 </span>
-                <span className="font-arcade text-sm font-bold text-red-600">
+                <span className="font-arcade text-base sm:text-lg font-bold text-red-600">
                   -{formatCurrency(totalFilteredExpense)}
                 </span>
               </div>
-              <div className="flex items-center gap-2 pt-0.5 border-t border-[var(--border-color)]">
-                <span className="font-pixel text-[7px] text-[var(--text-primary)] font-bold">
+              <div className="flex items-center gap-1.5 pl-2 border-l-2 border-[var(--border-color)]">
+                <span className="font-pixel text-[7px] sm:text-[8px] text-[var(--text-primary)] font-bold">
                   NET :
                 </span>
                 <span
-                  className={`font-arcade text-sm font-bold ${netFilteredTotal >= 0 ? "text-green-600" : "text-red-600"}`}
+                  className={`font-arcade text-base sm:text-lg font-bold ${
+                    netFilteredTotal >= 0 ? "text-green-600" : "text-red-600"
+                  }`}
                 >
                   {netFilteredTotal >= 0 ? "+" : "-"}
                   {formatCurrency(Math.abs(netFilteredTotal))}
